@@ -40,6 +40,12 @@ Every so often, go to the home screen and tap **Back up everything**.
 ## Pitch-calling chart
 At **New game**, pick **Pitch-calling chart** to chart only their hitters (pitch type, result, where it went). Each hitter's full breakdown stays on screen before and during every at-bat, with the on-deck hitter below. **All games** adds earlier games against him. It still exports the Synergy chart of SJF pitching.
 
+## 2026 history, rosters and Scouting
+- Every 2026 at-bat against our staff (1,570) is built into the app, matched from the Synergy video log to the box scores.
+- In a pitch-calling game, **All games** on the hitter breakdown adds his 2026 at-bats (tagged 2026) to this year's games.
+- Opponent rosters for the 2027 schedule are preloaded. Type a number and the name fills in. Most are last spring's rosters, so update numbers on the **Rosters** screen when schools post 2027 rosters.
+- **Scouting** (home screen) lists a team's hitters with their history against us, for pregame prep.
+
 ## Bullpens
 Home → **Bullpens** → **+ New bullpen**. Pick one pitcher, or two to chart side-by-side mounds, then choose **Pen script** or **Free pen**. For each pitch: pitch type (it stays selected) → target → velo → tap where it landed → **Strike** or **Ball**. **Pitcher history** shows every pen and the trends. **PDF of the day** puts every pitcher's sheet in one file.
 
