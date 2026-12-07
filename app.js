@@ -190,7 +190,7 @@
     if (!g) { toast('Could not open that game'); return; }
     App.game = g; App.S = E.replay(g); App.redo = []; App.banner = null; App.tab = 'chart';
     App.pend = { type: null, velo: null, loc: null };
-    App.sheetSide = g.mode === 'call' ? g.sjfSide : null; App.statsSide = g.sjfSide; App.sheetPage = 0; App.ourRuns = 0;
+    App.review = null; App.sheetSide = g.mode === 'call' ? g.sjfSide : null; App.statsSide = g.sjfSide; App.sheetPage = 0; App.ourRuns = 0;
     go('game');
     wakeLock();
   }
@@ -279,7 +279,7 @@
       '<button class="btn" data-act="undo">↶ Undo</button></div>';
     if (App.banner && App.tab === 'chart') html += '<div class="banner ' + App.banner.cls + '">' + App.banner.html + '</div>';
     if (S.warnings.length && App.tab === 'chart') html += '<div class="banner red">Check: ' + esc(S.warnings[S.warnings.length - 1]) + ' — use Undo or Fix.</div>';
-    if (App.tab === 'chart') html += (g.mode === 'call' ? callChartHTML() : chartTabHTML());
+    if (App.tab === 'chart') html += (S.final ? finalChartHTML() : g.mode === 'call' ? callChartHTML() : chartTabHTML());
     else if (App.tab === 'sheet') html += sheetTabHTML();
     else if (App.tab === 'stats') html += statsTabHTML();
     else if (App.tab === 'lineups') html += lineupsTabHTML();
@@ -301,6 +301,33 @@
     const v = S.allPitches.filter(p => p.pitcher === pid && p.type === type && p.velo).map(p => +p.velo).slice(-8);
     if (v.length) return Math.round(v.reduce((a, b) => a + b, 0) / v.length);
     return +(App.settings.veloDefaults[type] || 80);
+  }
+  // Final game: no more charting — review any hitter's breakdown instead
+  function finalChartHTML() {
+    const g = App.game, S = App.S;
+    const opp = E.other(g.sjfSide);
+    const sides = g.mode === 'call' ? [opp] : [opp, g.sjfSide];
+    const R = App.review || (App.review = { side: opp, pid: null });
+    if (!sides.includes(R.side)) R.side = opp;
+    // hitters in order of first plate appearance
+    const seen = {}, hitters = [];
+    S.pas.filter(pa => pa.side === R.side && pa.complete).forEach(pa => { if (!seen[pa.batter]) { seen[pa.batter] = 1; hitters.push({ pid: pa.batter, slot: pa.slot }); } });
+    if (!R.pid || !seen[R.pid]) R.pid = hitters.length ? hitters[0].pid : null;
+    const cur = hitters.find(h => h.pid === R.pid);
+    const ln = s => S.score[s];
+    let h = '<div class="cgrid" style="display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;padding:14px">';
+    h += '<div>' + (cur ? Scout.panelHTML(g, S, R.side, cur.pid, cur.slot, { all: !!App.scoutAll, hand: E.player(g, R.side, cur.pid).bats === 'L' ? 'L' : 'R', label: 'Breakdown · ' + (cur.slot + 1) + E.ordinal(cur.slot + 1) + ' in the order' }) : '<div class="card muted">No completed at-bats.</div>') + '</div>';
+    h += '<div><div class="card"><div class="lab muted" style="font-weight:800;text-transform:uppercase;font-size:12px;letter-spacing:.06em">Final · ' + esc(window.ChartRender.fmtDate(g.date)) + '</div>' +
+      '<h2 style="margin:4px 0 10px">' + esc(g.away.name) + ' ' + ln('away') + ' · ' + esc(g.home.name) + ' ' + ln('home') + '</h2>' +
+      '<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" data-act="tab" data-v="sheet">Sheet</button><button class="btn" data-act="tab" data-v="stats">Stats</button><button class="btn" data-act="tab" data-v="export">Export</button><button class="btn" data-act="reopen">Reopen game</button></div></div>';
+    h += '<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Review a hitter</b>' +
+      (sides.length > 1 ? seg('revSide', sides.map(s => [s, esc(g[s].name)]), R.side) : '') + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px">' + hitters.map(x => {
+        const p = E.player(g, R.side, x.pid);
+        const res = S.pas.filter(pa => pa.side === R.side && pa.batter === x.pid && pa.complete).map(pa => pa.result.notation || pa.result.code).join(', ');
+        return '<button class="btn" style="justify-content:flex-start;text-align:left;min-height:52px' + (x.pid === R.pid ? ';border-color:var(--red);box-shadow:inset 0 0 0 2px var(--red)' : '') + '" data-act="revHitter" data-v="' + esc(x.pid) + '"><b style="min-width:52px;color:var(--red)">' + (x.slot + 1) + '. #' + esc(p.num) + '</b><span style="flex:1"><b>' + esc(p.name) + '</b> <span class="muted" style="font-size:13px">' + esc(res) + '</span></span></button>';
+      }).join('') + '</div></div></div></div>';
+    return h;
   }
   function chartTabHTML() {
     const g = App.game, S = App.S, st = App.settings, P = App.pend;
@@ -1203,6 +1230,8 @@
     editPitch: el => openEditPitch(+el.dataset.ev),
     fillBatter: el => openFill(el.dataset.side, +el.dataset.slot),
     scoutAll: el => { App.scoutAll = el.dataset.v === '1'; render(); },
+    revHitter: el => { App.review.pid = el.dataset.v; render(); },
+    revSide: el => { App.review = { side: el.dataset.v, pid: null }; render(); },
     goScout: () => { App.scoutSt = App.scoutSt || { team: '', hitter: null, showAll: false }; go('scout'); },
     scoutHitter: el => { const st = App.scoutSt; st.hitter = st.hitter === el.dataset.v ? null : el.dataset.v; const y = window.scrollY; render(); window.scrollTo(0, y); },
     scoutShow: el => { App.scoutSt.showAll = el.dataset.v === '1'; render(); },

@@ -120,23 +120,29 @@
     if (unknown(pid)) return [];
     const out = [];
     S.pas.filter(pa => pa.side === side && pa.batter === pid && (pa.complete || pa.pitches.length)).forEach(pa => out.push({ pa, g: game, today: true }));
+    const dates = {}, seenCopy = {};
+    dates[game.date] = 1; // a game already charted here replaces its 2026 box-score/video version
     if (includeAll) {
       const num = String(E.player(game, side, pid).num), team = canonTeam(game[side].name);
       Store.index().forEach(ix => {
         if (ix.id === game.id) return;
         let g2 = loaded[ix.id] && loaded[ix.id].u === ix.updated ? loaded[ix.id].g : null;
         if (!g2) { g2 = Store.load(ix.id); if (!g2) return; loaded[ix.id] = { u: ix.updated, g: g2 }; }
+        if (g2.copyOf && g2.copyOf === game.copyOf) return; // another copy of this same game (e.g. full chart + pitch-calling chart)
         const sd = ['home', 'away'].find(x => canonTeam(g2[x].name) === team && x !== g2.sjfSide);
         if (!sd) return;
+        if (g2.copyOf) { if (seenCopy[g2.copyOf]) return; seenCopy[g2.copyOf] = 1; }
         const S2 = replayCached(g2);
+        let any = false;
         S2.pas.filter(pa => pa.side === sd && !unknown(pa.batter) && String(E.player(g2, sd, pa.batter).num) === num && (pa.complete || pa.pitches.length))
-          .forEach(pa => out.push({ pa, g: g2, today: false }));
+          .forEach(pa => { out.push({ pa, g: g2, today: false }); any = true; });
+        if (any || g2.date) dates[g2.date] = 1;
       });
     }
     // most recent first: today's ABs (latest first), then earlier games by date
     const todays = out.filter(x => x.today).reverse();
     const older = out.filter(x => !x.today).sort((a, b) => (b.g.date || '').localeCompare(a.g.date || '') || (b.pa.inning - a.pa.inning));
-    const hist = includeAll ? histPAs(game[side].name, lookupName(game, side, pid)) : [];
+    const hist = includeAll ? histPAs(game[side].name, lookupName(game, side, pid)).filter(x => !dates[x.g.date]) : [];
     return todays.concat(older, hist);
   }
 
@@ -250,7 +256,7 @@
     const older = all ? list.length - listToday.length : 0;
     const nm = unknown(pid) ? '' : (p.name || lookupName(g, side, pid));
     let h = '<div class="scout">';
-    h += '<div class="sc-head"><div class="grow"><div class="lab">Breakdown · now batting · ' + (slot + 1) + E.ordinal(slot + 1) + '</div><div class="who">' + (unknown(pid) ? 'Unknown hitter' : '#' + esc(p.num) + ' ' + esc(nm)) + ' <span class="hand">' + esc(opts.hand === 'L' ? 'LHH' : 'RHH') + '</span></div></div>' +
+    h += '<div class="sc-head"><div class="grow"><div class="lab">' + esc(opts.label || ('Breakdown · now batting · ' + (slot + 1) + E.ordinal(slot + 1))) + '</div><div class="who">' + (unknown(pid) ? 'Unknown hitter' : '#' + esc(p.num) + ' ' + esc(nm)) + ' <span class="hand">' + esc(opts.hand === 'L' ? 'LHH' : 'RHH') + '</span></div></div>' +
       '<div class="seg"><button data-act="scoutAll" data-v="0" class="' + (all ? '' : 'on') + '">Today</button><button data-act="scoutAll" data-v="1" class="' + (all ? 'on' : '') + '">All games' + (all ? ' (' + older + ' earlier)' : '') + '</button></div></div>';
     if (unknown(pid)) return h + '<div class="muted" style="padding:10px 0">Enter his number to see his history.</div></div>';
     if (!list.length) return h + '<div class="sc-empty">First look' + (all ? ' — no earlier at-bats against us' + (nm ? '' : ' (add his name to match 2026 at-bats)') : ' today — tap <b>All games</b> to check earlier games and 2026') + '.</div></div>';
@@ -327,12 +333,14 @@
   // ---------------------------------------------------------------- Scouting screen (before a game)
   // every at-bat a named hitter on this team has had against us: stored games + 2026 history
   function teamHitterPAs(team, hitter) {
-    const out = [], ct = canonTeam(team), k = nameKey(hitter.name);
-    Store.index().forEach(ix => {
+    const out = [], ct = canonTeam(team), k = nameKey(hitter.name), seenCopy = {}, dates = {};
+    Store.index().slice().sort((a, b) => (a.mode === 'full' ? 0 : 1) - (b.mode === 'full' ? 0 : 1)).forEach(ix => {
       let g2 = loaded[ix.id] && loaded[ix.id].u === ix.updated ? loaded[ix.id].g : null;
       if (!g2) { g2 = Store.load(ix.id); if (!g2) return; loaded[ix.id] = { u: ix.updated, g: g2 }; }
       const sd = ['home', 'away'].find(x => canonTeam(g2[x].name) === ct && x !== g2.sjfSide);
       if (!sd) return;
+      if (g2.copyOf) { if (seenCopy[g2.copyOf]) return; seenCopy[g2.copyOf] = 1; }
+      dates[g2.date] = 1;
       const S2 = replayCached(g2);
       S2.pas.filter(pa => pa.side === sd && !unknown(pa.batter) && (pa.complete || pa.pitches.length)).forEach(pa => {
         const pp = E.player(g2, sd, pa.batter);
@@ -342,7 +350,7 @@
       });
     });
     out.sort((a, b) => (b.g.date || '').localeCompare(a.g.date || '') || (b.pa.inning - a.pa.inning));
-    return out.concat(histPAs(team, hitter.name));
+    return out.concat(histPAs(team, hitter.name).filter(x => !dates[x.g.date]));
   }
   function scoutTeams() {
     const set = {};
