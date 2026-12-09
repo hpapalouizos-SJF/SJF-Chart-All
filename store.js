@@ -95,62 +95,13 @@
     roster() { return ls.get('roster', []); },
     saveRoster(r) { ls.set('roster', r); idbPut('roster', r); },
     opps() { return ls.get('opps', {}); },
-    // merges by jersey number; a blank field never wipes a known one (e.g. a number entered in-game with no name)
-    saveOpp(name, players, extra) {
+    saveOpp(name, players) {
       if (!name) return;
-      const o = this.opps();
-      const found = this.findOppKey(name);
-      const key = found || name.trim().toUpperCase();
+      const o = this.opps(); const key = name.trim().toUpperCase();
       const prev = (o[key] && o[key].players) || [];
-      const byNum = {}, noNum = [];
-      prev.forEach(p => { if (String(p.num || '').trim()) byNum[p.num] = p; else noNum.push(p); });
-      players.forEach(p => {
-        const clean = {}; Object.keys(p).forEach(k => { if (p[k] !== '' && p[k] != null) clean[k] = p[k]; });
-        if (!String(p.num || '').trim()) { if (p.name && !noNum.find(x => x.name === p.name)) noNum.push(clean); return; }
-        byNum[p.num] = Object.assign({}, byNum[p.num] || {}, clean);
-      });
-      o[key] = Object.assign({}, o[key] || {}, extra || {}, { name: (o[key] && o[key].name) || name.trim(), players: Object.values(byNum).sort((a, b) => (+a.num || 0) - (+b.num || 0)).concat(noNum), updated: Date.now() });
+      const byNum = {}; prev.forEach(p => (byNum[p.num] = p)); players.forEach(p => (byNum[p.num] = Object.assign({}, byNum[p.num] || {}, p)));
+      o[key] = { name: name.trim(), players: Object.values(byNum).sort((a, b) => (+a.num || 0) - (+b.num || 0)), updated: Date.now() };
       ls.set('opps', o); idbPut('opps', o);
-    },
-    // "Brockport State" finds the saved "Brockport" roster
-    findOppKey(name) {
-      const o = this.opps(); const up = String(name || '').trim().toUpperCase();
-      if (o[up]) return up;
-      const canon = root.Scout && root.Scout.canonTeam;
-      if (!canon) return null;
-      const c = canon(name);
-      return Object.keys(o).find(k => canon(o[k].name) === c) || null;
-    },
-    findOpp(name) { const k = this.findOppKey(name); return k ? this.opps()[k] : null; },
-    // load the rosters shipped with the app (only adds; never overwrites names you've typed)
-    seedRosters(pre) {
-      if (!pre) return 0;
-      const done = ls.get('seeded', 0);
-      if (done >= (pre.v || 1)) return 0;
-      let n = 0;
-      (pre.opps || []).forEach(r => {
-        const have = this.findOpp(r.team);
-        const players = r.players.map(p => ({ num: p.num, name: p.name, bats: p.bats || '', throws: p.throws || '', pos: p.pos || '', cl: p.cl || '' }));
-        if (have) {
-          // keep what's there; only fill in players/fields it doesn't have
-          const merged = players.map(p => {
-            const ex = have.players.find(x => String(x.num) === String(p.num)); if (!ex) return p;
-            const m = Object.assign({}, p); Object.keys(ex).forEach(k => { if (ex[k] !== '' && ex[k] != null) m[k] = ex[k]; }); return m;
-          });
-          // fill blanks the old record had (saveOpp keeps existing values, so blank them first)
-          const o = this.opps(), key = this.findOppKey(have.name);
-          o[key].players.forEach(x => Object.keys(x).forEach(k => { if (x[k] === '') delete x[k]; }));
-          ls.set('opps', o);
-          this.saveOpp(have.name, merged, { season: r.season });
-        } else this.saveOpp(r.team, players, { season: r.season });
-        n++;
-      });
-      if (pre.sjf && !this.roster().length) {
-        this.saveRoster(pre.sjf.players.filter(p => String(p.num).trim()).map(p => ({ num: String(p.num), name: p.name, bats: p.bats || 'R', throws: p.throws || 'R', pitcher: /(^|\/)P($|\/)|HP/.test(p.pos || ''), ot: '', note: '' })));
-        n++;
-      }
-      ls.set('seeded', pre.v || 1); idbPut('seeded', pre.v || 1);
-      return n;
     },
     deleteOpp(key) { const o = this.opps(); delete o[key]; ls.set('opps', o); idbPut('opps', o); },
     settings() { return Object.assign({}, DEFAULT_SETTINGS, ls.get('settings', {})); },

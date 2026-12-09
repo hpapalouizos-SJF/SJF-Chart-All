@@ -67,7 +67,6 @@
     else if (App.screen === 'rosters') a.innerHTML = rostersHTML();
     else if (App.screen === 'settings') a.innerHTML = settingsHTML();
     else if (App.screen === 'help') a.innerHTML = helpHTML();
-    else if (App.screen === 'scout') a.innerHTML = Scout.scoutScreenHTML(App.scoutSt || (App.scoutSt = { team: '', hitter: null, showAll: false }));
     else if (window.PenUI && PenUI.screens[App.screen]) { a.innerHTML = PenUI.screens[App.screen](); if (PenUI.after) PenUI.after(); }
   }
 
@@ -87,8 +86,7 @@
       (App.swUpdate ? '<div class="banner">A new version of the app is ready. <button class="btn small gold" data-act="reload">Update now</button></div>' : '') +
       (Store.saveError ? '<div class="banner red">Storage is full or blocked — export backups and delete old games.</div>' : '') +
       '<div class="row" style="margin-top:6px"><button class="btn primary" data-act="newGame" style="font-size:19px;min-height:60px;padding:0 26px">+ New game</button>' +
-      '<button class="btn gold" data-act="goPens" style="font-size:19px;min-height:60px;padding:0 26px">Bullpens ›</button>' +
-      '<button class="btn" data-act="goScout" style="font-size:19px;min-height:60px;padding:0 26px">Scouting ›</button><div class="grow"></div>' +
+      '<button class="btn gold" data-act="goPens" style="font-size:19px;min-height:60px;padding:0 26px">Bullpens ›</button><div class="grow"></div>' +
       '<button class="btn" data-act="backupAll">Back up everything</button><label class="btn" style="display:inline-flex;align-items:center">Restore…<input type="file" accept=".json,application/json" data-chg="restore" style="display:none"></label></div>' +
       '<div class="games">' + (rows || '<div class="card muted" style="font-size:17px">No games yet. Tap <b>+ New game</b> before first pitch.</div>') + '</div>' +
       '<p class="muted" style="margin-top:20px;font-size:13px">Everything is saved on this iPad after every tap and works with no internet. ' +
@@ -143,7 +141,7 @@
   function findPlayer(k, num) {
     if (!num) return null;
     if (k === 'sjf') return Store.roster().find(p => String(p.num) === String(num)) || null;
-    const o = Store.findOpp(App.setup.opp || '');
+    const o = Store.opps()[(App.setup.opp || '').trim().toUpperCase()];
     return o ? o.players.find(p => String(p.num) === String(num)) || null : null;
   }
   function startGame() {
@@ -190,7 +188,7 @@
     if (!g) { toast('Could not open that game'); return; }
     App.game = g; App.S = E.replay(g); App.redo = []; App.banner = null; App.tab = 'chart';
     App.pend = { type: null, velo: null, loc: null };
-    App.review = null; App.sheetSide = g.mode === 'call' ? g.sjfSide : null; App.statsSide = g.sjfSide; App.sheetPage = 0; App.ourRuns = 0;
+    App.sheetSide = g.mode === 'call' ? g.sjfSide : null; App.statsSide = g.sjfSide; App.sheetPage = 0; App.ourRuns = 0;
     go('game');
     wakeLock();
   }
@@ -279,7 +277,7 @@
       '<button class="btn" data-act="undo">↶ Undo</button></div>';
     if (App.banner && App.tab === 'chart') html += '<div class="banner ' + App.banner.cls + '">' + App.banner.html + '</div>';
     if (S.warnings.length && App.tab === 'chart') html += '<div class="banner red">Check: ' + esc(S.warnings[S.warnings.length - 1]) + ' — use Undo or Fix.</div>';
-    if (App.tab === 'chart') html += (S.final ? finalChartHTML() : g.mode === 'call' ? callChartHTML() : chartTabHTML());
+    if (App.tab === 'chart') html += (g.mode === 'call' ? callChartHTML() : chartTabHTML());
     else if (App.tab === 'sheet') html += sheetTabHTML();
     else if (App.tab === 'stats') html += statsTabHTML();
     else if (App.tab === 'lineups') html += lineupsTabHTML();
@@ -301,33 +299,6 @@
     const v = S.allPitches.filter(p => p.pitcher === pid && p.type === type && p.velo).map(p => +p.velo).slice(-8);
     if (v.length) return Math.round(v.reduce((a, b) => a + b, 0) / v.length);
     return +(App.settings.veloDefaults[type] || 80);
-  }
-  // Final game: no more charting — review any hitter's breakdown instead
-  function finalChartHTML() {
-    const g = App.game, S = App.S;
-    const opp = E.other(g.sjfSide);
-    const sides = g.mode === 'call' ? [opp] : [opp, g.sjfSide];
-    const R = App.review || (App.review = { side: opp, pid: null });
-    if (!sides.includes(R.side)) R.side = opp;
-    // hitters in order of first plate appearance
-    const seen = {}, hitters = [];
-    S.pas.filter(pa => pa.side === R.side && pa.complete).forEach(pa => { if (!seen[pa.batter]) { seen[pa.batter] = 1; hitters.push({ pid: pa.batter, slot: pa.slot }); } });
-    if (!R.pid || !seen[R.pid]) R.pid = hitters.length ? hitters[0].pid : null;
-    const cur = hitters.find(h => h.pid === R.pid);
-    const ln = s => S.score[s];
-    let h = '<div class="cgrid" style="display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;padding:14px">';
-    h += '<div>' + (cur ? Scout.panelHTML(g, S, R.side, cur.pid, cur.slot, { all: !!App.scoutAll, hand: E.player(g, R.side, cur.pid).bats === 'L' ? 'L' : 'R', label: 'Breakdown · ' + (cur.slot + 1) + E.ordinal(cur.slot + 1) + ' in the order' }) : '<div class="card muted">No completed at-bats.</div>') + '</div>';
-    h += '<div><div class="card"><div class="lab muted" style="font-weight:800;text-transform:uppercase;font-size:12px;letter-spacing:.06em">Final · ' + esc(window.ChartRender.fmtDate(g.date)) + '</div>' +
-      '<h2 style="margin:4px 0 10px">' + esc(g.away.name) + ' ' + ln('away') + ' · ' + esc(g.home.name) + ' ' + ln('home') + '</h2>' +
-      '<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" data-act="tab" data-v="sheet">Sheet</button><button class="btn" data-act="tab" data-v="stats">Stats</button><button class="btn" data-act="tab" data-v="export">Export</button><button class="btn" data-act="reopen">Reopen game</button></div></div>';
-    h += '<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Review a hitter</b>' +
-      (sides.length > 1 ? seg('revSide', sides.map(s => [s, esc(g[s].name)]), R.side) : '') + '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:6px">' + hitters.map(x => {
-        const p = E.player(g, R.side, x.pid);
-        const res = S.pas.filter(pa => pa.side === R.side && pa.batter === x.pid && pa.complete).map(pa => pa.result.notation || pa.result.code).join(', ');
-        return '<button class="btn" style="justify-content:flex-start;text-align:left;min-height:52px' + (x.pid === R.pid ? ';border-color:var(--red);box-shadow:inset 0 0 0 2px var(--red)' : '') + '" data-act="revHitter" data-v="' + esc(x.pid) + '"><b style="min-width:52px;color:var(--red)">' + (x.slot + 1) + '. #' + esc(p.num) + '</b><span style="flex:1"><b>' + esc(p.name) + '</b> <span class="muted" style="font-size:13px">' + esc(res) + '</span></span></button>';
-      }).join('') + '</div></div></div></div>';
-    return h;
   }
   function chartTabHTML() {
     const g = App.game, S = App.S, st = App.settings, P = App.pend;
@@ -955,7 +926,7 @@
       const id = pref + M.num;
       if (g[side].players[id]) return g[side].players[id];
       if (side === g.sjfSide) return Store.roster().find(r => String(r.num) === M.num) || null;
-      const o = Store.findOpp(g[side].name || '');
+      const o = Store.opps()[(g[side].name || '').trim().toUpperCase()];
       return o ? o.players.find(p => String(p.num) === M.num) || null : null;
     };
     const apply = () => { const f = lookup(); if (f) { if (!M.nameEdited) M.name = f.name || ''; M.hand = isP ? (f.throws || 'R') : (f.bats || 'R'); } else if (!M.nameEdited) { M.name = ''; } };
@@ -968,7 +939,7 @@
       title: isP ? 'Who’s pitching for ' + g[side].name + '?' : g[side].name + ' — #' + (slot + 1) + ' hitter',
       body: () => {
         const f = lookup();
-        return '<div class="kdisp">#' + (M.num || '—') + '</div>' + (f && f.name ? '<div style="text-align:center;font-weight:800;margin:-6px 0 8px">' + esc(f.name) + ' (' + (g[side].players[pref + M.num] ? 'already in this game' : 'from roster') + ')</div>' : '') +
+        return '<div class="kdisp">#' + (M.num || '—') + '</div>' + (f && f.name ? '<div style="text-align:center;font-weight:800;margin:-6px 0 8px">' + esc(f.name) + ' (' + (g[side].players[pref + M.num] ? 'already in this game' : side === g.sjfSide ? 'from roster' : 'from earlier games') + ')</div>' : '') +
           '<div class="keypad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map(k => '<button class="btn" data-act="fk" data-v="' + k + '">' + k + '</button>').join('') + '</div>' +
           '<div class="row" style="margin-top:14px;justify-content:center"><span class="f" style="font-weight:800">' + (isP ? 'Throws' : 'Bats') + '</span>' + seg('fH', isP ? [['R', 'RHP'], ['L', 'LHP']] : [['R', 'R'], ['L', 'L'], ['S', 'Switch']], M.hand) + '</div>' +
           '<div style="max-width:360px;margin:12px auto 0"><input class="txt" placeholder="Name (optional)" value="' + esc(M.name) + '" data-chg="fName"></div>';
@@ -1178,7 +1149,6 @@
       '<h2>Every pitch</h2><ol><li>Tap the <b>pitch type</b> (1 FB, 2 CB, 3 SL, 4 CH, 5 OT, ? if you missed it).</li><li>Tap the <b>velo</b> (the row centers on that pitcher’s average for that pitch; # for anything else). Optional.</li><li>Tap the <b>location</b> on the zone (catcher’s view, like the sheet). Optional.</li><li>Tap the <b>result</b>. That saves the pitch and resets for the next one.</li></ol>' +
       '<p>Count, outs, innings, batting order, pitch counts and switching sides all happen automatically. Ball 4 is a walk, strike 3 is a strikeout (backwards K if called), and three outs flips to the other team.</p>' +
       '<h2>Pitch-calling chart</h2><p>At <b>New game</b> pick <b>Pitch-calling chart</b>. It charts only their hitters — pitch type, result, and (on balls in play) the play and where it went; no location or velo. The left side of the screen is the hitter’s breakdown, always open: first-pitch swings, every swing-and-miss with the count, what he did with 2 strikes, what he put in play and where (spray chart), a pitch-by-pitch line for every at-bat, and a preview of the on-deck hitter. <b>All games</b> adds every earlier game we charted against him (same team + number). When we hit, the screen shows who’s due up; tap <b>[Team] hitting ›</b> when they come back up.</p>' +
-      '<h2>2026 history, rosters and Scouting</h2><p>Every 2026 at-bat against our staff is built in — 1,570 of them, from the Synergy video log matched to the box scores (pitch types where Synergy tagged them; ? where it didn’t). In a pitch-calling game, tap <b>All games</b> on the breakdown to add a hitter’s 2026 at-bats (tagged <b>2026</b>) to everything charted this year. Matching goes by team and name, so a hitter whose name is filled in (or whose number is on the saved roster) is found even if his number changed.</p><p>Opponent rosters for the 2027 schedule come preloaded (Rosters screen) — type a number in the lineup or the “Who’s up?” pad and the name fills in. Schools post 2027 rosters late, so most are last spring’s: fix numbers there when the new ones come out. <b>Scouting</b> on the home screen shows any team’s hitters with their history against us before the game.</p>' +
       '<h2>No lineup yet?</h2><p>Start the game with blank spots (or a blank starting pitcher). When an unknown hitter comes up, his card turns gold — tap it and punch in his number when you see it. Pitches you already charted are credited to him. The Lineups tab shows any spots still blank.</p>' +
       '<h2>Ball in play</h2><p>Pick what happened, tap fielders in order (6 then 3 = 6-3), optionally tap the grass where it went, then check the runners. Default runner moves are filled in — change any that are wrong.</p>' +
       '<h2>Between pitches</h2><p><b>Runners</b> handles SB, CS, WP, PB, balk, pickoffs. <b>Pitching change</b> and <b>Sub / PH / PR</b> are on the cards up top. Switch hitters are set from the pitcher’s arm automatically; “Bats R?/L?” flips it.</p>' +
@@ -1230,11 +1200,6 @@
     editPitch: el => openEditPitch(+el.dataset.ev),
     fillBatter: el => openFill(el.dataset.side, +el.dataset.slot),
     scoutAll: el => { App.scoutAll = el.dataset.v === '1'; render(); },
-    revHitter: el => { App.review.pid = el.dataset.v; render(); },
-    revSide: el => { App.review = { side: el.dataset.v, pid: null }; render(); },
-    goScout: () => { App.scoutSt = App.scoutSt || { team: '', hitter: null, showAll: false }; go('scout'); },
-    scoutHitter: el => { const st = App.scoutSt; st.hitter = st.hitter === el.dataset.v ? null : el.dataset.v; const y = window.scrollY; render(); window.scrollTo(0, y); },
-    scoutShow: el => { App.scoutSt.showAll = el.dataset.v === '1'; render(); },
     oozToggle: () => { App.pend.ooz = !App.pend.ooz; render(); },
     setMode: el => { App.setup.mode = el.dataset.v; render(); },
     ourRuns: el => { App.ourRuns = Math.max(0, (App.ourRuns || 0) + +el.dataset.d); render(); },
@@ -1313,7 +1278,6 @@
     if (el.dataset.lookp) { const k = el.dataset.lookp; const f = findPlayer(k, App.setup.p[k].num); if (f) { if (!App.setup.p[k].name) App.setup.p[k].name = f.name || ''; App.setup.p[k].throws = f.throws || 'R'; } patchSetup(); }
     if (el.dataset.chg === 'oppPicked') { const h = $('oppHead'); if (h) h.textContent = (App.setup.opp || 'Opponent') + ' lineup'; }
     if (el.dataset.chg === 'restore' && el.files && el.files[0]) restore(el.files[0]);
-    if (el.dataset.chg === 'scoutTeam' && App.scoutSt) { App.scoutSt.team = el.value; App.scoutSt.hitter = null; render(); }
   });
   // location pad + field (pointerdown for instant response)
   document.addEventListener('pointerdown', e => {
@@ -1361,8 +1325,7 @@
     }).catch(() => { /* */ });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(p => { App.persisted = p; }).catch(() => { /* */ });
-  Store.recover().then(n => { Store.seedRosters(window.PRELOAD_ROSTERS); if (n && App.screen === 'home') render(); });
-  try { Store.seedRosters(window.PRELOAD_ROSTERS); } catch (e) { /* */ }
+  Store.recover().then(n => { if (n && App.screen === 'home') render(); });
 
   window.SJF = { App, go, render, toast, openModal, closeModal, renderModal, confirmBox, seg, esc, padPoint, today };
   render();
